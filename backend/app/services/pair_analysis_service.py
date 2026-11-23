@@ -220,7 +220,10 @@ class PairAnalysisService:
             body_gate, body_suspected, similar_person_only, body_part_inliers, foreground_ransac, background_ransac = self.body_parts.verify_matches(
                 first, verification_second, best_sift, best_ransac
             )
+            verify_seconds = perf_counter() - body_parts_started
+            masks_started = perf_counter()
             masks_a, masks_b = self.body_parts.segment_many([first, verification_second])
+            masks_seconds = perf_counter() - masks_started
             foreground_mask_a = np.zeros((best_sift.image_size_a[1], best_sift.image_size_a[0]), dtype=bool)
             foreground_mask_b = np.zeros((best_sift.image_size_b[1], best_sift.image_size_b[0]), dtype=bool)
             for label in set(self.settings.body_parts.identity_classes) | set(self.settings.body_parts.reuse_classes):
@@ -244,6 +247,7 @@ class PairAnalysisService:
                 if foreground_alignment_is_reliable
                 else best_ransac if whole_alignment_is_reliable else RansacResult()
             )
+            heatmap_started = perf_counter()
             heatmap_image, heatmap_foreground_change, heatmap_background_change = render_change_heatmap(
                 first,
                 verification_second,
@@ -265,7 +269,11 @@ class PairAnalysisService:
                 and embedding_similarity >= self.settings.relationship.background_replaced_min_embedding_similarity
                 and (body_gate or body_suspected)
             )
-            logger.info("pair analysis: stage=body_parts_and_masks seconds=%.3f", perf_counter() - body_parts_started)
+            logger.info(
+                "pair analysis: stage=body_parts_and_masks seconds=%.3f verify=%.3f masks=%.3f heatmap=%.3f",
+                perf_counter() - body_parts_started, verify_seconds, masks_seconds,
+                perf_counter() - heatmap_started,
+            )
         foreground_verified = (
             body_gate
             and foreground_ransac.inlier_count >= self.settings.body_parts.min_reuse_inliers

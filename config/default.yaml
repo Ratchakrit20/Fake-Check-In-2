@@ -40,7 +40,7 @@ phash:
   max_hamming_distance: 10
 sift:
   enabled: true
-  max_dimension: 960
+  max_dimension: 800
   contrast_threshold: 0.02
   edge_threshold: 15
   sigma: 1.2
@@ -148,7 +148,7 @@ jobs:
   worker_mode: process # Run AI in a separate local process; production can use Celery.
 performance:
   auto_tune: true
-  cpu_workers: 0 # Choose workers from available CPU cores
+  cpu_workers: 6 # Choose workers from available CPU cores
   opencv_threads: 0 # Divide OpenCV threads across pair workers automatically
   pair_chunk_size: 64
   candidate_min_similarity: 0.50   # SSCD candidate gate; การตัดสินจริงยังต้องผ่าน geometry

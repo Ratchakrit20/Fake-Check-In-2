@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from collections import OrderedDict
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 
 import cv2
 import numpy as np
@@ -14,6 +16,8 @@ from ..core.config import BodyPartsConfig
 from ..core.exceptions import FeatureMatchingError
 from ..domain.schemas import RansacResult, SiftResult
 from .ransac_verifier import RANSACVerifier
+
+logger = logging.getLogger(__name__)
 
 
 class BodyPartDetector:
@@ -69,6 +73,7 @@ class BodyPartDetector:
         return cv2.dilate(mask.astype(np.uint8), kernel, iterations=1).astype(bool)
 
     def segment_many(self, images: list[Image.Image]) -> list[dict[str, np.ndarray]]:
+        started = perf_counter()
         keys = [self._key(image) for image in images]
         output: list[dict[str, np.ndarray] | None] = []
         missing_indexes: list[int] = []
@@ -91,7 +96,9 @@ class BodyPartDetector:
             # Ultralytics model instances are not guaranteed to be safe across
             # concurrent requests. Recheck the cache after taking the inference
             # lock so concurrent pairs never segment the same image twice.
+            lock_started = perf_counter()
             with self._inference_lock:
+                lock_wait = perf_counter() - lock_started
                 with self._cache_lock:
                     still_missing = []
                     for index in missing_indexes:
@@ -103,7 +110,10 @@ class BodyPartDetector:
                             self._cache.move_to_end(keys[index])
                 if still_missing:
                     sources = [np.asarray(images[index].convert("RGB")) for index in still_missing]
+                    inference_started = perf_counter()
                     results = model.predict(sources, imgsz=self.config.image_size, conf=self.config.confidence, device=device, verbose=False)
+                    inference_seconds = perf_counter() - inference_started
+                    postprocess_started = perf_counter()
                     for index, result in zip(still_missing, results):
                         height, width = self._target_shape(images[index])
                         masks: dict[str, np.ndarray] = {}
@@ -118,6 +128,21 @@ class BodyPartDetector:
                             self._cache[keys[index]] = masks
                             while len(self._cache) > self.config.cache_size:
                                 self._cache.popitem(last=False)
+                    logger.info(
+                        "body-part segmentation: images=%d cache_hits=%d inferred=%d lock_wait=%.3fs inference=%.3fs postprocess=%.3fs total=%.3fs",
+                        len(images), len(images) - len(still_missing), len(still_missing), lock_wait,
+                        inference_seconds, perf_counter() - postprocess_started, perf_counter() - started,
+                    )
+                else:
+                    logger.info(
+                        "body-part segmentation: images=%d cache_hits=%d inferred=0 lock_wait=%.3fs total=%.3fs",
+                        len(images), len(images), lock_wait, perf_counter() - started,
+                    )
+        else:
+            logger.info(
+                "body-part segmentation: images=%d cache_hits=%d inferred=0 lock_wait=0.000s total=%.3fs",
+                len(images), len(images), perf_counter() - started,
+            )
         return [item or {} for item in output]
 
     def verify_matches(
@@ -127,7 +152,10 @@ class BodyPartDetector:
         matches: SiftResult,
         ransac: RansacResult,
     ) -> tuple[bool, bool, bool, dict[str, int], RansacResult, RansacResult]:
+        started = perf_counter()
         masks_a, masks_b = self.segment_many([first, second])
+        segmentation_seconds = perf_counter() - started
+        matching_started = perf_counter()
         labels = set(self.config.identity_classes) | set(self.config.reuse_classes)
 
         def union_mask(masks: dict[str, np.ndarray], size: tuple[int, int]) -> np.ndarray:
@@ -223,4 +251,8 @@ class BodyPartDetector:
         strongest_reuse_part = max((counts.get(label, 0) for label in self.config.reuse_classes), default=0)
         body_suspected = not body_gate and strongest_reuse_part >= self.config.single_part_suspect_min_inliers
         similar_person_only = identity_inliers >= self.config.identity_min_inliers and not body_gate and not body_suspected
+        logger.info(
+            "body-part verification: segmentation=%.3fs point_check=%.3fs",
+            segmentation_seconds, perf_counter() - matching_started,
+        )
         return body_gate, body_suspected, similar_person_only, counts, foreground_ransac, background_ransac
