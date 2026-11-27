@@ -15,7 +15,10 @@ frontend/dist/
 data/images/
 data/cache/
 data/faiss/
-data/models/
+data/models/*
+!data/models/human_mask/
+data/models/human_mask/*
+!data/models/human_mask/organ.pt
 data/job-locks/
 *.db
 *.db-wal

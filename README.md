@@ -11,6 +11,8 @@
 - [แนวทาง Production](production.md) — การแยก Web/API, AI Worker, Queue และ Storage
 - [ลิขสิทธิ์ไลบรารี](THIRD_PARTY_LICENSES.md)
 
+โมเดล `data/models/human_mask/organ.pt` ฝึกจากชุดข้อมูล [test_ins6 v1 บน Roboflow Universe](https://universe.roboflow.com/aboba-fomuv/test_ins6/dataset/1) (CC BY 4.0) และจัดเก็บด้วย Git LFS
+
 ## ระบบทำงานแบบย่อ
 
 ```text
